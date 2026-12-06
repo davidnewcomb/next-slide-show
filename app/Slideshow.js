@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react'
 import {
 	BROWSER_IMAGE_DIR, PAUSE,
 	SS_PAUSE,
@@ -23,6 +23,13 @@ import LoadPage from './LoadPage'
 import { updateCfgFile } from './server'
 
 const PAUSED_FOREVER = 0
+
+// Putting a viewport back, and taking over the listener that records one, both
+// have to happen before the browser paints: after a slide change the page is
+// briefly in the previous slide's position, and a scroll event dispatched in
+// that gap would be recorded against the wrong slide. There is nothing to lay
+// out while rendering on the server.
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 const doRotation = (currentDegs, addRotation) => {
 	let s = currentDegs + addRotation
@@ -101,6 +108,12 @@ export default function Slideshow() {
 	// Where to put the viewport back to, taken when the slide changes so that
 	// the user scrolling around afterwards cannot drag the view back.
 	const wantScroll = useRef({ t: 0, l: 0 })
+
+	// The settings the stage is currently built from. They are only taken from
+	// the slide on screen once that slide's picture has been measured, so a
+	// slide change leaves the page the size it was until there is something to
+	// re-size it to.
+	const shown = useRef(null)
 
 	// Every change to imageState bumps changeSeq. A save remembers the seq it
 	// wrote, so a change made while the write was in flight stays dirty.
@@ -300,6 +313,12 @@ export default function Slideshow() {
 		if (loadCfg || saveCfg) {
 			return
 		}
+		// Only the slide the stage is built for can have a viewport recorded for
+		// it. While a new picture is on its way anything that moves the page is
+		// not the reader choosing a viewport.
+		if (!natural || natural.key !== imgSrc) {
+			return
+		}
 		if (imageState) {
 			const t = parseInt(document.documentElement.scrollTop)
 			const l = parseInt(document.documentElement.scrollLeft)
@@ -315,7 +334,7 @@ export default function Slideshow() {
 			markChanged()
 		}
 
-	}, [currentIndex, imageState, markChanged])
+	}, [currentIndex, imageState, markChanged, natural, imgSrc, loadCfg, saveCfg])
 
 	const onClickHandler = useCallback(() => {
 		if (!imageState) {
@@ -328,7 +347,10 @@ export default function Slideshow() {
 	}, [currentIndex, imageState, markChanged])
 
 	const readNatural = useCallback((img, key) => {
-		if (!img || !img.naturalWidth) {
+		// `complete` is false while a picture is on its way, and until it lands
+		// the element goes on reporting the size of the one before it - which
+		// would put the previous slide's shape under this slide's name.
+		if (!img || !img.complete || !img.naturalWidth) {
 			return
 		}
 		setNatural((was) => (was && was.key === key
@@ -364,11 +386,11 @@ export default function Slideshow() {
 	// A picture already in the browser cache can be complete before React has
 	// attached onLoad, so measure here as well. naturalWidth is 0 until the
 	// bytes are in, and onLoad picks it up then.
-	useEffect(() => {
+	useBeforePaint(() => {
 		readNatural(imgRef.current, imgSrc)
 	}, [readNatural, imgSrc])
 
-	useEffect(() => {
+	useBeforePaint(() => {
 		if (current) {
 			wantScroll.current = { ...current.cfg.scroll }
 		}
@@ -379,14 +401,19 @@ export default function Slideshow() {
 	// off until the measurement matches the src also stops us scrolling against
 	// a stage still sized for the slide before, which the scroll handler would
 	// take for the user moving and write over the saved viewport.
-	useEffect(() => {
+	//
+	// Keyed on the slide, not on the picture: a duplicate shows the same file as
+	// the slide it was made from, so moving between the two changes neither the
+	// address nor the measurement, and only the index says they are not the same
+	// slide with the same viewport.
+	useBeforePaint(() => {
 		if (!natural || natural.key !== imgSrc) {
 			return
 		}
 		window.scrollTo({ left: wantScroll.current.l, top: wantScroll.current.t, behavior: 'instant' })
-	}, [natural, imgSrc])
+	}, [natural, imgSrc, currentIndex])
 
-	useEffect(() => {
+	useBeforePaint(() => {
 		document.addEventListener('keydown', handleKeyPress)
 		document.addEventListener('scroll', scrollHandler)
 
@@ -436,20 +463,30 @@ export default function Slideshow() {
 	let style = thisOneCfg.style
 	let isFav = thisOne.fav === true
 
+	// The stage is rebuilt for this slide as soon as its picture has been
+	// measured, and not before: re-sizing the page while the next picture is
+	// still on its way makes the browser pull the scroll position back inside
+	// the smaller page, which looks exactly like the reader scrolling and would
+	// be saved as the viewport they chose.
+	if (natural && natural.key === imgSrc) {
+		shown.current = { rotate, widthPercent, style }
+	}
+	const geo = shown.current
+
 	// Stretched or left alone, rotation is the same move: give the stage the
 	// size of the turned picture, then turn the picture inside it. The picture
 	// is sized as a percentage of the stage, so one pair of numbers covers both
 	// modes - the stage is what differs between them.
 	const stageStyle = {}
 	const imgStyle = {}
-	const measured = natural !== null
+	const measured = natural !== null && geo !== null
 
 	if (measured) {
-		const box = rotatedBox(natural.w, natural.h, rotate)
-		if (style) {
+		const box = rotatedBox(natural.w, natural.h, geo.rotate)
+		if (geo.style) {
 			// No stretching, so the picture is its own size times the zoom and
 			// the page scrolls over it.
-			const zoom = widthPercent / 100
+			const zoom = geo.widthPercent / 100
 			stageStyle.width = (box.w * zoom) + 'px'
 			stageStyle.height = (box.h * zoom) + 'px'
 		} else {
@@ -465,7 +502,7 @@ export default function Slideshow() {
 		// Negated: a stored angle counts anti-clockwise, the way the control
 		// panel labels it and the way the backend used to render it, whereas CSS
 		// angles go clockwise.
-		imgStyle.transform = `translate(-50%, -50%) rotate(${-rotate}deg)`
+		imgStyle.transform = `translate(-50%, -50%) rotate(${-geo.rotate}deg)`
 	}
 
 	const imgProps = {
