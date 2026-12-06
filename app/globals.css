@@ -144,4 +144,11 @@
 	left: 50%;
 	height: auto;
 	transform-origin: 50% 50%;
+	/* The picture can be dragged to move the page under it. */
+	cursor: grab;
+	user-select: none;
+}
+
+.stageimg:active {
+	cursor: grabbing;
 }

@@ -46,6 +46,10 @@ const styleToClass = (s) => {
 	return s ? 'none' : 'responsive'
 }
 
+// How far the pointer may wander before it is taken for a drag of the picture
+// rather than a click on it.
+const DRAG_SLOP = 4
+
 // Smallest zoom we will go down to. The browser will happily draw a picture
 // at 0% or mirror it at a negative width, and neither is a view of it.
 const MIN_WIDTH_PERCENT = 10
@@ -108,6 +112,12 @@ export default function Slideshow() {
 	// Where to put the viewport back to, taken when the slide changes so that
 	// the user scrolling around afterwards cannot drag the view back.
 	const wantScroll = useRef({ t: 0, l: 0 })
+
+	// The drag that is panning the picture, and whether the click that ends it
+	// should be swallowed - a drag finishes with a click event, which would
+	// otherwise read as a click on the picture and switch display mode.
+	const drag = useRef(null)
+	const swallowClick = useRef(false)
 
 	// The settings the stage is currently built from. They are only taken from
 	// the slide on screen once that slide's picture has been measured, so a
@@ -336,7 +346,54 @@ export default function Slideshow() {
 
 	}, [currentIndex, imageState, markChanged, natural, imgSrc, loadCfg, saveCfg])
 
+	// Dragging the picture moves the page under it, so a viewport can be set
+	// without going to the scroll bars. Touch is left alone: dragging to pan is
+	// what the browser already does there, with a momentum this cannot match.
+	const onPointerDownHandler = useCallback((e) => {
+		if (e.pointerType === 'touch' || e.button !== 0) {
+			return
+		}
+		// A drag that ended outside the picture leaves its click behind, so the
+		// flag is cleared on the way in rather than trusted to be cleared on the
+		// way out.
+		swallowClick.current = false
+		drag.current = {
+			id: e.pointerId,
+			x: e.clientX,
+			y: e.clientY,
+			l: window.scrollX,
+			t: window.scrollY
+		}
+		e.currentTarget.setPointerCapture(e.pointerId)
+	}, [])
+
+	const onPointerMoveHandler = useCallback((e) => {
+		const d = drag.current
+		if (!d || d.id !== e.pointerId) {
+			return
+		}
+		const dx = e.clientX - d.x
+		const dy = e.clientY - d.y
+		if (Math.abs(dx) > DRAG_SLOP || Math.abs(dy) > DRAG_SLOP) {
+			swallowClick.current = true
+		}
+		// The picture is to follow the pointer, so the page goes the other way.
+		// Whatever is past the edge of the picture the browser trims off, the
+		// same as it would for the scroll bars.
+		window.scrollTo({ left: d.l - dx, top: d.t - dy, behavior: 'instant' })
+	}, [])
+
+	const onPointerUpHandler = useCallback((e) => {
+		if (drag.current && drag.current.id === e.pointerId) {
+			drag.current = null
+		}
+	}, [])
+
 	const onClickHandler = useCallback(() => {
+		if (swallowClick.current) {
+			swallowClick.current = false
+			return
+		}
 		if (!imageState) {
 			return
 		}
@@ -509,6 +566,12 @@ export default function Slideshow() {
 		src: imgSrc,
 		ref: imgRef,
 		style: imgStyle,
+		// The browser's own picture drag would otherwise start instead of ours.
+		draggable: false,
+		onPointerDown: onPointerDownHandler,
+		onPointerMove: onPointerMoveHandler,
+		onPointerUp: onPointerUpHandler,
+		onPointerCancel: onPointerUpHandler,
 		// Nothing to build a stage from until the first measurement comes in, so
 		// the picture is left in the flow until then.
 		className: measured ? 'stageimg' : styleToClass(style),

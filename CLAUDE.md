@@ -17,6 +17,7 @@ JavaScript, NextJS 14.1, React 18, Bootstrap 5.3
 Each image file can be displayed in 2 modes: stretched so the image is 100% of the page width or no zooming.
 When images are not stretched they are can be zoomed in to.
 Clicking on the image switches between these modes.
+Dragging the image moves the viewport, as do the browser's scroll bars.
 
 ## Image Control Panel
 
