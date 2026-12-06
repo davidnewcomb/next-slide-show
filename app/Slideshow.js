@@ -38,6 +38,28 @@ const doRotation = (currentDegs, addRotation) => {
 const styleToClass = (s) => {
 	return s ? 'none' : 'responsive'
 }
+
+// Smallest zoom we will go down to. The browser will happily draw a picture
+// at 0% or mirror it at a negative width, and neither is a view of it.
+const MIN_WIDTH_PERCENT = 10
+
+// The box a `w` x `h` picture fills once it has been turned `deg` degrees
+// about its centre. The control panel only turns by right angles, so those
+// are kept exact instead of going through the trigonometry.
+const rotatedBox = (w, h, deg) => {
+	const d = ((deg % 360) + 360) % 360
+	if (d === 0 || d === 180) {
+		return { w, h }
+	}
+	if (d === 90 || d === 270) {
+		return { w: h, h: w }
+	}
+	const rad = d * Math.PI / 180
+	const c = Math.abs(Math.cos(rad))
+	const s = Math.abs(Math.sin(rad))
+	return { w: (w * c) + (h * s), h: (w * s) + (h * c) }
+}
+
 const cloneImageStateListItem = (li) => {
 	const o = { ...li }
 	o.cfg = { ...li.cfg }
@@ -70,9 +92,29 @@ export default function Slideshow() {
 	const [dirty, setDirty] = useState(false)
 	const [saveError, setSaveError] = useState(null)
 
+	// The picture's own pixel size, which the rotated bounding box is worked out
+	// from. `key` records which src was measured, so the stage is only trusted
+	// once the picture on screen is the one the measurement came from.
+	const [natural, setNatural] = useState(null)
+	const imgRef = useRef(null)
+
+	// Where to put the viewport back to, taken when the slide changes so that
+	// the user scrolling around afterwards cannot drag the view back.
+	const wantScroll = useRef({ t: 0, l: 0 })
+
 	// Every change to imageState bumps changeSeq. A save remembers the seq it
 	// wrote, so a change made while the write was in flight stays dirty.
 	const changeSeq = useRef(0)
+
+	// The slide on screen, and the address the browser loads it from. Worked
+	// out here rather than at render time because the hooks that measure the
+	// picture and put its viewport back key off that address.
+	const current = imageState ? imageState.list[currentIndex] : null
+	const imgSrc = !current
+		? null
+		: current.src.startsWith('http')
+			? current.src
+			: BROWSER_IMAGE_DIR + current.src + '?dir=' + encodeURI(imageState.cfg.dir)
 
 	const markChanged = useCallback(() => {
 		changeSeq.current += 1
@@ -176,7 +218,9 @@ export default function Slideshow() {
 			return
 		}
 		const is = cloneImageState(imageState)
-		const newWidth = w === null ? 100 : is.list[currentIndex].cfg.widthPercent + w
+		const newWidth = w === null
+			? 100
+			: Math.max(MIN_WIDTH_PERCENT, is.list[currentIndex].cfg.widthPercent + w)
 		is.list[currentIndex].cfg.widthPercent = newWidth
 		setImageState(is)
 		markChanged()
@@ -283,14 +327,19 @@ export default function Slideshow() {
 		markChanged()
 	}, [currentIndex, imageState, markChanged])
 
-	const onLoadHandler = useCallback(() => {
-		if (!imageState) {
+	const readNatural = useCallback((img, key) => {
+		if (!img || !img.naturalWidth) {
 			return
 		}
-		const scT = imageState.list[currentIndex].cfg.scroll.t
-		const scL = imageState.list[currentIndex].cfg.scroll.l
-		window.scrollTo({ left: scL, top: scT, behavior: 'instant' })
-	}, [currentIndex, imageState])
+		setNatural((was) => (was && was.key === key
+			&& was.w === img.naturalWidth && was.h === img.naturalHeight)
+			? was
+			: { w: img.naturalWidth, h: img.naturalHeight, key })
+	}, [])
+
+	const onLoadHandler = useCallback((e) => {
+		readNatural(e.target, imgSrc)
+	}, [readNatural, imgSrc])
 
 	const loadObj = useCallback((obj, resetIndex = true) => {
 		setImageState(obj)
@@ -311,6 +360,31 @@ export default function Slideshow() {
 		}
 
 	}, [scrollHandler]);
+
+	// A picture already in the browser cache can be complete before React has
+	// attached onLoad, so measure here as well. naturalWidth is 0 until the
+	// bytes are in, and onLoad picks it up then.
+	useEffect(() => {
+		readNatural(imgRef.current, imgSrc)
+	}, [readNatural, imgSrc])
+
+	useEffect(() => {
+		if (current) {
+			wantScroll.current = { ...current.cfg.scroll }
+		}
+	}, [currentIndex, imgSrc, current])
+
+	// The stage is only the right size once the picture has been measured, so
+	// the saved viewport goes back on that render rather than on load. Holding
+	// off until the measurement matches the src also stops us scrolling against
+	// a stage still sized for the slide before, which the scroll handler would
+	// take for the user moving and write over the saved viewport.
+	useEffect(() => {
+		if (!natural || natural.key !== imgSrc) {
+			return
+		}
+		window.scrollTo({ left: wantScroll.current.l, top: wantScroll.current.t, behavior: 'instant' })
+	}, [natural, imgSrc])
 
 	useEffect(() => {
 		document.addEventListener('keydown', handleKeyPress)
@@ -352,11 +426,7 @@ export default function Slideshow() {
 		}} />
 	}
 
-	const srcProps = {
-		style: {}
-	}
-
-	const thisOne = imageState.list[currentIndex]
+	const thisOne = current
 	const thisOneCfg = thisOne.cfg
 
 	let scTop = thisOneCfg.scroll.t
@@ -366,30 +436,49 @@ export default function Slideshow() {
 	let style = thisOneCfg.style
 	let isFav = thisOne.fav === true
 
-	if (imageState.list[currentIndex].src.startsWith('http')) {
-		if (widthPercent !== 100) {
-			srcProps.style.width = widthPercent + '%'
+	// Stretched or left alone, rotation is the same move: give the stage the
+	// size of the turned picture, then turn the picture inside it. The picture
+	// is sized as a percentage of the stage, so one pair of numbers covers both
+	// modes - the stage is what differs between them.
+	const stageStyle = {}
+	const imgStyle = {}
+	const measured = natural !== null
+
+	if (measured) {
+		const box = rotatedBox(natural.w, natural.h, rotate)
+		if (style) {
+			// No stretching, so the picture is its own size times the zoom and
+			// the page scrolls over it.
+			const zoom = widthPercent / 100
+			stageStyle.width = (box.w * zoom) + 'px'
+			stageStyle.height = (box.h * zoom) + 'px'
+		} else {
+			// Stretched: the turned picture is the width of the page.
+			stageStyle.width = '100%'
+			stageStyle.aspectRatio = `${box.w} / ${box.h}`
 		}
-		if (rotate !== 0) {
-			srcProps.style.rotate = rotate + 'deg'
-		}
-		srcProps.src = thisOne.src
-	} else {
-		srcProps.src = BROWSER_IMAGE_DIR + thisOne.src + '?rotate=' + thisOneCfg.rotate + '&width=' + thisOneCfg.widthPercent + '&dir=' + encodeURI(imageState.cfg.dir)
+		// A percentage of the stage width, which is a width the browser knows
+		// outright in both modes, and a shape to take the height from. Nothing
+		// here reads back the stage's height.
+		imgStyle.width = ((natural.w / box.w) * 100) + '%'
+		imgStyle.aspectRatio = `${natural.w} / ${natural.h}`
+		// Negated: a stored angle counts anti-clockwise, the way the control
+		// panel labels it and the way the backend used to render it, whereas CSS
+		// angles go clockwise.
+		imgStyle.transform = `translate(-50%, -50%) rotate(${-rotate}deg)`
 	}
 
 	const imgProps = {
-		//src: BROWSER_IMAGE_DIR + images[currentIndex] + '?rotate=' + rotate + '&width=' + widthPercent,
-		//src: images[currentIndex],
-		...srcProps,
-		className: styleToClass(style),
+		src: imgSrc,
+		ref: imgRef,
+		style: imgStyle,
+		// Nothing to build a stage from until the first measurement comes in, so
+		// the picture is left in the flow until then.
+		className: measured ? 'stageimg' : styleToClass(style),
 		onClick: onClickHandler,
 		alt: `Slide ${currentIndex}`,
 		onLoad: onLoadHandler // reset timer
 	}
-
-	// document.documentElement.scrollTop = imageState[currentIndex].cfg.scrollTop
-	// document.documentElement.scrollLeft = imageState[currentIndex].cfg.scrollLeft
 
 	const statusText =
 		(showFavourites ? '[Favs] ' : '[All] ')
@@ -425,7 +514,9 @@ export default function Slideshow() {
 			<ProgressBar cur={currentIndex} max={max} setCurrentIndex={setCurrentIndex} />
 			{showControlPanel && <ControlPanel handleKeyPress={handleKeyPress} fav={isFav} controlPanelStyle={controlPanelStyle} autoSave={autoSave} />}
 			<Status statusText={statusText} fav={isFav} />
-			<img {...imgProps} />
+			<div className="stage" style={stageStyle}>
+				<img {...imgProps} />
+			</div>
 		</div>
 	)
 }

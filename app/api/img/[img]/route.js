@@ -3,7 +3,6 @@
 import { NextResponse } from 'next/server'
 import fs from 'fs'
 import path from 'path'
-import Jimp from 'jimp'
 
 const getExtn = (imagePath) => {
 	const ee = path.extname(imagePath).slice(1).toLowerCase()
@@ -19,10 +18,11 @@ const fileToMimeType = (imagePath) => {
 	return 'image/' + ee
 }
 
-export async function GET(request, props, response) {
+// The file is served exactly as it sits on disk. Rotation and zoom are the
+// client's job now, so the same bytes serve every view of a picture and the
+// browser cache gets a hit instead of this route re-rendering the image.
+export async function GET(request, props) {
 	const { searchParams } = new URL(request.url)
-	const rotate = +searchParams.get('rotate') ?? 0
-	const width = +searchParams.get('width') ?? 100
 	const urlText = searchParams.get('dir') ?? ''
 	const url = decodeURI(urlText)
 
@@ -31,7 +31,7 @@ export async function GET(request, props, response) {
 	const { img } = params
 
 	if (!img) {
-		return response.status(400).json({ error: 'Image name is required' })
+		return NextResponse.json({ error: 'Image name is required' }, { status: 400 })
 	}
 
 	const imagePath = path.join(url, img)
@@ -39,36 +39,15 @@ export async function GET(request, props, response) {
 	if (!fs.existsSync(imagePath)) {
 		const m = 'Image not found: ' + imagePath
 		console.log(m)
-		return response.status(404).json({ error: m })
+		return NextResponse.json({ error: m }, { status: 404 })
 	}
 
 	console.log('Load=' + imagePath)
 
-	let image
-	const ct = fileToMimeType(imagePath)
-
-	const cacheFile = `${imagePath}-w${width}-r${rotate}`
-	if (fs.existsSync(cacheFile)) {
-		console.log('found cache: ' + cacheFile)
-		image = fs.readFileSync(cacheFile)
-	} else {
-		image = fs.readFileSync(imagePath)
-		if (rotate > 0 || width !== 100) {
-			const lenna = await Jimp.read(image)
-			image = await lenna
-				.rotate(rotate)
-				.scale(width / 100)
-				.getBufferAsync(ct)
-			console.log(`saving cache: ${cacheFile} [${image.length} bytes]`)
-			fs.writeFileSync(cacheFile, image)
-			console.log(`saved cache: ${cacheFile} [${image.length} bytes]`)
-		}
-	}
-
-	return new NextResponse(image, {
+	return new NextResponse(fs.readFileSync(imagePath), {
 		status: 200,
 		headers: {
-			"Content-Type": ct
+			"Content-Type": fileToMimeType(imagePath)
 		}
 	})
 }

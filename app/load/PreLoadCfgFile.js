@@ -8,33 +8,16 @@ import ScreenShow from './ScreenShow'
 
 
 
+// Fills the browser cache. The backend hands the file over as it is, so one
+// address covers every view of a picture - how the slideshow will go on to
+// turn or zoom it is no business of the preload.
 const formatForPreLoad = (obj) => {
 	const { cfg, list } = obj
 	const { dir } = cfg
-	const items = list.map((it, idx) => {
 
-		const { src, cfg } = it
-		const { rotate, widthPercent } = cfg
-
-		let url = `/api/img/${src}?dir=${dir}`
-		let qs = []
-		if (rotate !== 0) {
-			qs.push('rotate=' + rotate)
-		}
-		if (widthPercent) {
-			qs.push('width=' + widthPercent)
-		} else {
-			qs.push('width=100')
-		}
-
-		if (qs.length > 0) {
-			url += '&' + qs.join('&')
-		}
-
-		return { loaded: false, url: url, idx: idx }
+	return list.map((it, idx) => {
+		return { loaded: false, url: `/api/img/${it.src}?dir=${encodeURI(dir)}`, idx: idx }
 	})
-
-	return items
 }
 
 export default function PreLoadCfgFile(props) {

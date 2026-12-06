@@ -4,7 +4,9 @@ import { useCallback } from 'react'
 
 const progressStyle = {
 	width: '100%',
-	position: 'fixed'
+	position: 'fixed',
+	// Above the stage, which is positioned and so would otherwise paint over it.
+	zIndex: 10
 }
 
 export default function ProgressBar(props) {

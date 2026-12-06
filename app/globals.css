@@ -5,10 +5,14 @@
 	height: auto;
 }
 
+/* The stage is a positioned element, so it paints over anything unpositioned
+   that comes before it. The panels sit on top of the picture, so they are
+   lifted clear of it rather than relying on where they fall in the markup. */
 .statusouter {
 	position: fixed;
 	top: 0;
 	left: 0;
+	z-index: 10;
 }
 
 
@@ -23,6 +27,7 @@
    separately. */
 .controlpanel {
 	position: fixed;
+	z-index: 10;
 	display: flex;
 	border: 1px solid black;
 	padding: 5px;
@@ -114,4 +119,29 @@
 }
 .errortext {
 	color: red;
+}
+
+/* The backend serves the picture untouched - rotation and zoom are done here.
+   A plain `rotate` on the image would leave its layout box unrotated, so a
+   sideways picture would spill out of a page that still scrolls as though it
+   were upright. `.stage` is therefore sized to the image's rotated bounding
+   box and the image is centred inside it, which keeps the document's
+   scrollable area the same shape as what is on screen. */
+.stage {
+	position: relative;
+	overflow: hidden;
+}
+
+/* Centred on the stage and turned about that same centre, so the turned
+   picture lands exactly on the box the stage reserved for it. The centring
+   has to be done by shifting the picture half its own size - auto margins
+   are clamped at zero rather than going negative, and a quarter turn lays
+   the picture out wider than its stage, which is exactly that case. Only the
+   width is set, from the stage; the height follows the picture's own shape. */
+.stageimg {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	height: auto;
+	transform-origin: 50% 50%;
 }
