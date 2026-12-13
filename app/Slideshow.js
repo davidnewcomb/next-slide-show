@@ -71,6 +71,8 @@ const rotatedBox = (w, h, deg) => {
 	return { w: (w * c) + (h * s), h: (w * s) + (h * c) }
 }
 
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+
 const cloneImageStateListItem = (li) => {
 	const o = { ...li }
 	o.cfg = { ...li.cfg }
@@ -108,10 +110,16 @@ export default function Slideshow() {
 	// once the picture on screen is the one the measurement came from.
 	const [natural, setNatural] = useState(null)
 	const imgRef = useRef(null)
+	const stageRef = useRef(null)
 
 	// Where to put the viewport back to, taken when the slide changes so that
 	// the user scrolling around afterwards cannot drag the view back.
 	const wantScroll = useRef({ t: 0, l: 0 })
+
+	// Where on the picture a click landed, as a fraction of the stage, waiting
+	// for the stage to take the size that click asked for so that the point can
+	// be brought to the middle of the viewport at the new size.
+	const pendingFocus = useRef(null)
 
 	// The drag that is panning the picture, and whether the click that ends it
 	// should be swallowed - a drag finishes with a click event, which would
@@ -389,7 +397,7 @@ export default function Slideshow() {
 		}
 	}, [])
 
-	const onClickHandler = useCallback(() => {
+	const onClickHandler = useCallback((e) => {
 		if (swallowClick.current) {
 			swallowClick.current = false
 			return
@@ -399,6 +407,21 @@ export default function Slideshow() {
 		}
 		const is = cloneImageState(imageState)
 		is.list[currentIndex].cfg.style = !is.list[currentIndex].cfg.style
+
+		// Clicking zooms in on the spot that was clicked, so where on the
+		// picture that was is noted down for the new size to be centred on. The
+		// two modes show the same box at two sizes, so the fraction of the stage
+		// the click fell at means the same thing in both. Nothing to note while
+		// the picture is unmeasured - there is no stage to have clicked on.
+		const stage = stageRef.current
+		const r = stage ? stage.getBoundingClientRect() : null
+		if (r && r.width > 0 && r.height > 0) {
+			pendingFocus.current = {
+				x: (e.clientX - r.left) / r.width,
+				y: (e.clientY - r.top) / r.height
+			}
+		}
+
 		setImageState(is)
 		markChanged()
 	}, [currentIndex, imageState, markChanged])
@@ -469,6 +492,48 @@ export default function Slideshow() {
 		}
 		window.scrollTo({ left: wantScroll.current.l, top: wantScroll.current.t, behavior: 'instant' })
 	}, [natural, imgSrc, currentIndex])
+
+	// Centring the viewport on the spot that was clicked. This waits for the
+	// commit that re-sized the stage: scrolling to a place the page is not yet
+	// big enough to hold would only be clamped back, and the size the new mode
+	// settles at depends on whether it needs scroll bars, which is not worth
+	// predicting when it can be read off the page. Runs after every commit and
+	// does nothing unless a click left a spot to centre on.
+	useBeforePaint(() => {
+		const focus = pendingFocus.current
+		if (!focus || !stageRef.current) {
+			return
+		}
+		pendingFocus.current = null
+		const el = document.documentElement
+		const r = stageRef.current.getBoundingClientRect()
+		// Clamped to the room the page actually has, so that what is recorded as
+		// this slide's viewport is where the page really ends up. A picture no
+		// bigger than the viewport has nowhere to go and stays where it is.
+		const to = {
+			t: clamp(Math.round(r.top + window.scrollY + (focus.y * r.height) - (el.clientHeight / 2)),
+				0, Math.max(0, el.scrollHeight - el.clientHeight)),
+			l: clamp(Math.round(r.left + window.scrollX + (focus.x * r.width) - (el.clientWidth / 2)),
+				0, Math.max(0, el.scrollWidth - el.clientWidth))
+		}
+		wantScroll.current = { ...to }
+		window.scrollTo({ left: to.l, top: to.t, behavior: 'instant' })
+		// Recorded against the slide, the same as scrolling there by hand would
+		// be. Taken from the state as it stands rather than from the click, which
+		// is a render behind by the time this runs.
+		setImageState((was) => {
+			if (!was) {
+				return was
+			}
+			const had = was.list[currentIndex].cfg.scroll
+			if (had.t === to.t && had.l === to.l) {
+				return was
+			}
+			const is = cloneImageState(was)
+			is.list[currentIndex].cfg.scroll = to
+			return is
+		})
+	})
 
 	useBeforePaint(() => {
 		document.addEventListener('keydown', handleKeyPress)
@@ -614,7 +679,7 @@ export default function Slideshow() {
 			<ProgressBar cur={currentIndex} max={max} setCurrentIndex={setCurrentIndex} />
 			{showControlPanel && <ControlPanel handleKeyPress={handleKeyPress} fav={isFav} controlPanelStyle={controlPanelStyle} autoSave={autoSave} />}
 			<Status statusText={statusText} fav={isFav} />
-			<div className="stage" style={stageStyle}>
+			<div className="stage" style={stageStyle} ref={stageRef}>
 				<img {...imgProps} />
 			</div>
 		</div>
