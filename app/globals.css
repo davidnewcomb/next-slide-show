@@ -133,6 +133,29 @@
 	background-color: rgb(191, 245, 191);
 }
 
+/* How far through the video is, taking whatever room the video buttons leave.
+   The played part is painted on as a background: nothing else is inside the
+   bar, so a click can only land on the bar itself, and the offset of that click
+   is the distance along the whole of it - which holds with the panel turned on
+   its side as well. */
+.controlpanelrow > .controlpanelprogress {
+	flex: 1 1 auto;
+	width: auto;
+	min-width: 70px;
+	margin-left: 4px;
+	border: 1px solid rgb(120, 120, 120);
+	font-family: monospace;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.controlpanelprogresstext {
+	/* Clicks are the bar's, not the text's, so that the offset of a click is
+	   measured from the end of the bar wherever the text happens to sit. */
+	pointer-events: none;
+	color: black;
+}
+
 .responsive {
 	width: 100%;
 	height: auto;

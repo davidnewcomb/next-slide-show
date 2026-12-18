@@ -35,7 +35,9 @@ A referrence to an file may be duplicated so that it may have different settings
 
 A second row of buttons appears under the control panel while a video is on
 screen: back to the start, back 10s, play/pause, forward 10s, sound on/off and
-repeat. None of it is written to the configuration file - it is how the viewer
+repeat. How far through the video is fills the rest of that row, and clicking
+along it jumps to that part of the video - to the second it was clicked in,
+rounded down. None of it is written to the configuration file - it is how the viewer
 is watching this sitting, not how the slide is to be shown. Videos start muted,
 because a browser will not let a page play sound before it has been clicked on.
 

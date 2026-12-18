@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react'
 import Icon from './Icons'
+import VideoProgress from './VideoProgress'
 import {
 	SS_PAUSE,
 	SS_BACK, SS_FORWARD,
@@ -51,7 +52,8 @@ const clamp = (v, lo, hi) => v < lo ? lo : (v > hi ? hi : v)
 
 export default function ControlPanel(props) {
 	const { handleKeyPress, fav, controlPanelStyle, autoSave,
-		isVideo, videoPlaying, videoMuted, videoLoop } = props
+		isVideo, videoPlaying, videoMuted, videoLoop,
+		mediaRef, videoKey, seekFraction } = props
 	// One panel; the horizontal class only turns the whole thing on its side.
 	const style = 'controlpanel' + (controlPanelStyle ? ' controlpanel-hor' : '') + (fav ? ' fav' : '')
 
@@ -152,6 +154,7 @@ export default function ControlPanel(props) {
 				{isVideo &&
 					<div className="controlpanelrow controlpanelvideorow">
 						{videoKeys.map((k, ki) => button(k, ki))}
+						<VideoProgress key={videoKey} mediaRef={mediaRef} seek={seekFraction} />
 					</div>
 				}
 			</div>

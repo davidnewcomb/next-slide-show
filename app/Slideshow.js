@@ -359,6 +359,18 @@ export default function Slideshow() {
 		}
 	}, [isVideoSlide])
 
+	// Somewhere along the progress bar, as a fraction of the whole video. The
+	// time is rounded down, so a click lands on the second it fell in rather
+	// than being carried into the next one.
+	const seekFraction = useCallback((frac) => {
+		const v = isVideoSlide ? mediaRef.current : null
+		if (!v || !isFinite(v.duration) || v.duration <= 0) {
+			return
+		}
+		const f = clamp(frac, 0, 1)
+		v.currentTime = Math.floor(f * v.duration)
+	}, [isVideoSlide])
+
 	const handleKeyPress = useCallback((event) => {
 
 		// TODO make a switch statement
@@ -795,10 +807,11 @@ export default function Slideshow() {
 	// Keyed on the slide and not just on the file, so that arriving at a video
 	// always starts it from the beginning - including a duplicate of the slide
 	// before it, which is the same file over again.
+	const videoKey = currentIndex + '|' + imgSrc
 	const media = isVideoSlide
 		? <video
 			{...mediaProps}
-			key={currentIndex + '|' + imgSrc}
+			key={videoKey}
 			muted={videoMuted}
 			loop={videoLoop}
 			playsInline
@@ -853,7 +866,8 @@ export default function Slideshow() {
 		<div>
 			<ProgressBar cur={currentIndex} max={max} setCurrentIndex={setCurrentIndex} />
 			{showControlPanel && <ControlPanel handleKeyPress={handleKeyPress} fav={isFav} controlPanelStyle={controlPanelStyle} autoSave={autoSave}
-				isVideo={isVideoSlide} videoPlaying={videoPlaying} videoMuted={videoMuted} videoLoop={videoLoop} />}
+				isVideo={isVideoSlide} videoPlaying={videoPlaying} videoMuted={videoMuted} videoLoop={videoLoop}
+				mediaRef={mediaRef} videoKey={videoKey} seekFraction={seekFraction} />}
 			<Status statusText={statusText} fav={isFav} />
 			<div className="stage" style={stageStyle} ref={stageRef}>
 				{media}
