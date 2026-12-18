@@ -41,9 +41,21 @@
 }
 
 .controlpanel-hor {
-	top: 230px;
-	right: -180px;
+	top: 13px;
+	right: -441px;
 	rotate: 90deg;
+	/* Turned about its top left corner, not its centre. The panel grows
+	   downwards when the video row appears, and a centre to turn about would
+	   move with it - which would carry every button on screen, so forwards and
+	   back would not be where they were on the slide before. That corner is
+	   where `top` and `right` put it whatever size the panel is, so turning
+	   about it leaves the first row of buttons exactly where it was.
+
+	   The offset is what swings the panel back on screen after the turn, and
+	   so goes with the panel's unrotated width - add a button to the first row
+	   and it needs adjusting. What it does not depend on any more is the
+	   height, which is the only part that changes while the slideshow runs. */
+	transform-origin: top left;
 }
 
 .controlpanelrows {
