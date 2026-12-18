@@ -13,7 +13,11 @@ import {
 	SS_BACK_CURSOR,
 	SS_FORWARD_CURSOR,
 	SS_CFG_DUP,
-	SS_CFG_AUTO_SAVE
+	SS_CFG_AUTO_SAVE,
+	SS_VIDEO_RESTART, SS_VIDEO_BACK, SS_VIDEO_PLAY_PAUSE,
+	SS_VIDEO_FORWARD, SS_VIDEO_MUTE, SS_VIDEO_LOOP,
+	VIDEO_SEEK_SECONDS,
+	isVideo
 } from './cfg'
 import ControlPanel from './ControlPanel'
 import Status from './Status'
@@ -44,6 +48,30 @@ const doRotation = (currentDegs, addRotation) => {
 
 const styleToClass = (s) => {
 	return s ? 'none' : 'responsive'
+}
+
+// Nothing to be done about a video the browser will not let play - the slide is
+// still shown, it just sits on its first frame until the viewer presses play.
+const playMedia = (el) => {
+	const p = el.play()
+	if (p && p.catch) {
+		p.catch(() => { })
+	}
+}
+
+// The size the file is in, which the rotated bounding box is worked out from.
+// A picture reports nothing until its bytes are in, and a video nothing until
+// its metadata is - in both cases the element goes on reporting the size of the
+// one before it, which would put the previous slide's shape under this slide's
+// name.
+const naturalSizeOf = (el) => {
+	if (!el) {
+		return null
+	}
+	if (el.tagName === 'VIDEO') {
+		return el.videoWidth ? { w: el.videoWidth, h: el.videoHeight } : null
+	}
+	return (el.complete && el.naturalWidth) ? { w: el.naturalWidth, h: el.naturalHeight } : null
 }
 
 // How far the pointer may wander before it is taken for a drag of the picture
@@ -109,8 +137,15 @@ export default function Slideshow() {
 	// from. `key` records which src was measured, so the stage is only trusted
 	// once the picture on screen is the one the measurement came from.
 	const [natural, setNatural] = useState(null)
-	const imgRef = useRef(null)
+	const mediaRef = useRef(null)
 	const stageRef = useRef(null)
+
+	// How the video on screen is set. None of this is written to the
+	// configuration file: it is how the viewer is watching this sitting, not
+	// how the slide is to be shown.
+	const [videoPlaying, setVideoPlaying] = useState(false)
+	const [videoMuted, setVideoMuted] = useState(true)
+	const [videoLoop, setVideoLoop] = useState(false)
 
 	// Where to put the viewport back to, taken when the slide changes so that
 	// the user scrolling around afterwards cannot drag the view back.
@@ -141,6 +176,7 @@ export default function Slideshow() {
 	// out here rather than at render time because the hooks that measure the
 	// picture and put its viewport back key off that address.
 	const current = imageState ? imageState.list[currentIndex] : null
+	const isVideoSlide = isVideo(current?.src)
 	const imgSrc = !current
 		? null
 		: current.src.startsWith('http')
@@ -278,9 +314,58 @@ export default function Slideshow() {
 		markChanged()
 	}, [currentIndex, imageState, markChanged])
 
+	// The video buttons, which are only answered while a video is on screen.
+	// Returns whether the key was one of them, so that the keys which mean
+	// something on every slide are left alone.
+	const handleVideoKey = useCallback((key) => {
+		const v = isVideoSlide ? mediaRef.current : null
+		switch (key) {
+			case SS_VIDEO_PLAY_PAUSE:
+				if (v) {
+					if (v.paused) {
+						playMedia(v)
+					} else {
+						v.pause()
+					}
+				}
+				return true
+			case SS_VIDEO_RESTART:
+				if (v) {
+					v.currentTime = 0
+					playMedia(v)
+				}
+				return true
+			case SS_VIDEO_BACK:
+				if (v) {
+					v.currentTime = Math.max(0, v.currentTime - VIDEO_SEEK_SECONDS)
+				}
+				return true
+			case SS_VIDEO_FORWARD:
+				if (v) {
+					// Seeking past the end would end the video, and so move the
+					// slideshow on, which is not what a nudge forwards means.
+					const end = isFinite(v.duration) ? v.duration : v.currentTime
+					v.currentTime = Math.min(end, v.currentTime + VIDEO_SEEK_SECONDS)
+				}
+				return true
+			case SS_VIDEO_MUTE:
+				setVideoMuted(it => !it)
+				return true
+			case SS_VIDEO_LOOP:
+				setVideoLoop(it => !it)
+				return true
+			default:
+				return false
+		}
+	}, [isVideoSlide])
+
 	const handleKeyPress = useCallback((event) => {
 
 		// TODO make a switch statement
+
+		if (handleVideoKey(event.key)) {
+			return
+		}
 
 		if (event.key === SS_FORWARD || event.key === SS_FORWARD_CURSOR) {
 			nextSlide()
@@ -325,7 +410,7 @@ export default function Slideshow() {
 		} else if (event.key === SS_CONTROL_PANEL_STYLE) {
 			setControlPanelStyle(it => !it)
 		}
-	}, [nextSlide, prevSlide, rotation, width, toggleFavourite, duplicate, loadCfg, saveCfg])
+	}, [nextSlide, prevSlide, rotation, width, toggleFavourite, duplicate, loadCfg, saveCfg, handleVideoKey])
 
 	const scrollHandler = useCallback(() => {
 		if (loadCfg || saveCfg) {
@@ -426,22 +511,42 @@ export default function Slideshow() {
 		markChanged()
 	}, [currentIndex, imageState, markChanged])
 
-	const readNatural = useCallback((img, key) => {
-		// `complete` is false while a picture is on its way, and until it lands
-		// the element goes on reporting the size of the one before it - which
-		// would put the previous slide's shape under this slide's name.
-		if (!img || !img.complete || !img.naturalWidth) {
+	const readNatural = useCallback((el, key) => {
+		const size = naturalSizeOf(el)
+		if (!size) {
 			return
 		}
 		setNatural((was) => (was && was.key === key
-			&& was.w === img.naturalWidth && was.h === img.naturalHeight)
+			&& was.w === size.w && was.h === size.h)
 			? was
-			: { w: img.naturalWidth, h: img.naturalHeight, key })
+			: { w: size.w, h: size.h, key })
 	}, [])
 
 	const onLoadHandler = useCallback((e) => {
 		readNatural(e.target, imgSrc)
 	}, [readNatural, imgSrc])
+
+	// A video slide lasts as long as its video, so the end of the video is what
+	// moves the slideshow on - with nothing in between, which is what makes one
+	// video run straight into the next. A video the slideshow is holding on is
+	// left where it finished.
+	const onEndedHandler = useCallback(() => {
+		setVideoPlaying(false)
+		if (timeoutValue === PAUSED_FOREVER) {
+			return
+		}
+		nextSlide()
+	}, [nextSlide, timeoutValue])
+
+	// There is no timer running on a video slide, so a file the browser cannot
+	// play would hold the slideshow up for ever rather than for a moment.
+	const onErrorHandler = useCallback(() => {
+		console.log('Cannot play: ' + imgSrc)
+		if (timeoutValue === PAUSED_FOREVER) {
+			return
+		}
+		nextSlide()
+	}, [nextSlide, timeoutValue, imgSrc])
 
 	const loadObj = useCallback((obj, resetIndex = true) => {
 		setImageState(obj)
@@ -467,7 +572,7 @@ export default function Slideshow() {
 	// attached onLoad, so measure here as well. naturalWidth is 0 until the
 	// bytes are in, and onLoad picks it up then.
 	useBeforePaint(() => {
-		readNatural(imgRef.current, imgSrc)
+		readNatural(mediaRef.current, imgSrc)
 	}, [readNatural, imgSrc])
 
 	useBeforePaint(() => {
@@ -549,6 +654,14 @@ export default function Slideshow() {
 		if (!imageState) {
 			return
 		}
+		// A video runs the slide itself: `ended` is what moves the slideshow on,
+		// so no timer is started and the next slide cannot appear over the top
+		// of a video that is still playing. It also means there is no pause
+		// after a video the way there is after a picture - the next slide starts
+		// the moment this one stops.
+		if (isVideoSlide) {
+			return
+		}
 		let timer = null
 		if (timeoutValue > 0) {
 			timer = setTimeout(nextSlide, timeoutValue)
@@ -559,7 +672,38 @@ export default function Slideshow() {
 				clearTimeout(timer)
 			}
 		}
-	}, [timeoutValue, imageState, nextSlide])
+	}, [timeoutValue, imageState, nextSlide, isVideoSlide])
+
+	// A video starts as soon as its slide is up, and the slideshow's own pause
+	// stops it: on a video slide, pausing the slideshow and pausing the video
+	// are the same thing. Pausing with the video button instead leaves the video
+	// where it is, since nothing here runs again until the slide changes.
+	useEffect(() => {
+		const v = mediaRef.current
+		if (!v || !isVideoSlide) {
+			return
+		}
+		if (timeoutValue === PAUSED_FOREVER) {
+			v.pause()
+		} else {
+			playMedia(v)
+		}
+	}, [isVideoSlide, imgSrc, currentIndex, timeoutValue])
+
+	// React does not reliably put `muted` on the element itself, so it is set
+	// here, which also covers a video that has only just been mounted.
+	useEffect(() => {
+		const v = mediaRef.current
+		if (v && isVideoSlide) {
+			v.muted = videoMuted
+		}
+	}, [videoMuted, isVideoSlide, imgSrc, currentIndex])
+
+	// A slide the slideshow is holding on shows no video events to say it is not
+	// playing, so the button is put back to `play` on the way in.
+	useEffect(() => {
+		setVideoPlaying(false)
+	}, [imgSrc, currentIndex])
 
 	if (!imageState || loadCfg) {
 		return <LoadPage loadObj={loadObj} scrollHandlerController={scrollHandlerController} close={() => {
@@ -627,9 +771,14 @@ export default function Slideshow() {
 		imgStyle.transform = `translate(-50%, -50%) rotate(${-geo.rotate}deg)`
 	}
 
-	const imgProps = {
+	// Everything a video and a picture share: both are turned and zoomed by the
+	// stage, both are dragged to move the viewport, and a click on either
+	// switches display mode. A video carries no controls of its own - the video
+	// row of the control panel drives it - so that a click on it still means
+	// what a click on a picture means.
+	const mediaProps = {
 		src: imgSrc,
-		ref: imgRef,
+		ref: mediaRef,
 		style: imgStyle,
 		// The browser's own picture drag would otherwise start instead of ours.
 		draggable: false,
@@ -640,10 +789,31 @@ export default function Slideshow() {
 		// Nothing to build a stage from until the first measurement comes in, so
 		// the picture is left in the flow until then.
 		className: measured ? 'stageimg' : styleToClass(style),
-		onClick: onClickHandler,
-		alt: `Slide ${currentIndex}`,
-		onLoad: onLoadHandler // reset timer
+		onClick: onClickHandler
 	}
+
+	// Keyed on the slide and not just on the file, so that arriving at a video
+	// always starts it from the beginning - including a duplicate of the slide
+	// before it, which is the same file over again.
+	const media = isVideoSlide
+		? <video
+			{...mediaProps}
+			key={currentIndex + '|' + imgSrc}
+			muted={videoMuted}
+			loop={videoLoop}
+			playsInline
+			preload="auto"
+			onLoadedMetadata={onLoadHandler}
+			onPlay={() => setVideoPlaying(true)}
+			onPause={() => setVideoPlaying(false)}
+			onEnded={onEndedHandler}
+			onError={onErrorHandler}
+		/>
+		: <img
+			{...mediaProps}
+			alt={`Slide ${currentIndex}`}
+			onLoad={onLoadHandler} // reset timer
+		/>
 
 	const statusText =
 		(showFavourites ? '[Favs] ' : '[All] ')
@@ -655,6 +825,11 @@ export default function Slideshow() {
 		+ ' ' + styleToClass(style)
 		+ (scTop ? ' scT=' + scTop : '')
 		+ (scLeft ? ' scL=' + scLeft : '')
+		+ (isVideoSlide ? ' [video'
+			+ (videoPlaying ? '' : ' stopped')
+			+ (videoMuted ? ' muted' : '')
+			+ (videoLoop ? ' loop' : '')
+			+ ']' : '')
 		+ (isFav ? ' [fav]' : '')
 		+ (autoSave ? ' [autosave]' : '')
 		+ (dirty ? ' *' : '')
@@ -677,10 +852,11 @@ export default function Slideshow() {
 	return (
 		<div>
 			<ProgressBar cur={currentIndex} max={max} setCurrentIndex={setCurrentIndex} />
-			{showControlPanel && <ControlPanel handleKeyPress={handleKeyPress} fav={isFav} controlPanelStyle={controlPanelStyle} autoSave={autoSave} />}
+			{showControlPanel && <ControlPanel handleKeyPress={handleKeyPress} fav={isFav} controlPanelStyle={controlPanelStyle} autoSave={autoSave}
+				isVideo={isVideoSlide} videoPlaying={videoPlaying} videoMuted={videoMuted} videoLoop={videoLoop} />}
 			<Status statusText={statusText} fav={isFav} />
 			<div className="stage" style={stageStyle} ref={stageRef}>
-				<img {...imgProps} />
+				{media}
 			</div>
 		</div>
 	)

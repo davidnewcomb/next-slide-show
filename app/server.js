@@ -2,7 +2,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { SERVER_IMAGE_DIR } from './cfg'
+import { SERVER_IMAGE_DIR, MEDIA_EXTNS } from './cfg'
 
 // 1 - start (no admin)
 // 2 - add admin section
@@ -19,12 +19,10 @@ const VERSION = VERSION_3
 // 	return images
 // }
 
-const imageExtns = ['.jpg', '.jpeg', '.png', '.webp', '.avif']
-
 const generateCfgJson = (cfgFilename) => {
 	const dir = path.dirname(cfgFilename)
 	// const images = fs.readdirSync(SERVER_IMAGE_DIR).filter(f => f.toLowerCase().endsWith('.jpg'))
-	const images = fs.readdirSync(dir).filter(f => imageExtns.some((i) => f.toLowerCase().endsWith(i)))
+	const images = fs.readdirSync(dir).filter(f => MEDIA_EXTNS.some((i) => f.toLowerCase().endsWith(i)))
 	images.sort()
 
 	const listItem = {

@@ -8,7 +8,10 @@ import {
 	SS_ROTATE_180, SS_ROTATE_P90, SS_ROTATE_N90,
 	SS_WIDTH_SMALLER, SS_WIDTH_BIGGER, SS_WIDTH_MAX,
 	SS_SWITCH_TO_FAVS, SS_FAV,
-	SS_CFG_DUP, SS_CFG_AUTO_SAVE, SS_CONTROL_PANEL_STYLE
+	SS_CFG_DUP, SS_CFG_AUTO_SAVE, SS_CONTROL_PANEL_STYLE,
+	SS_VIDEO_RESTART, SS_VIDEO_BACK, SS_VIDEO_PLAY_PAUSE,
+	SS_VIDEO_FORWARD, SS_VIDEO_MUTE, SS_VIDEO_LOOP,
+	VIDEO_SEEK_SECONDS
 } from './cfg'
 
 const keys = [
@@ -28,6 +31,18 @@ const keys = [
 	{ key: SS_SWITCH_TO_FAVS, icon: 'favs', desc: 'Show favourites' }
 ]
 
+// The second row, which is only there while a video is on screen. The slide
+// lasts as long as the video does, so these are the buttons that say how long
+// that is.
+const videoKeys = [
+	{ key: SS_VIDEO_RESTART, icon: 'restart', desc: 'Back to the start of the video' },
+	{ key: SS_VIDEO_BACK, icon: 'rewind', desc: `Back ${VIDEO_SEEK_SECONDS} seconds` },
+	{ key: SS_VIDEO_PLAY_PAUSE, icon: 'play', desc: 'Play/pause the video' },
+	{ key: SS_VIDEO_FORWARD, icon: 'fastforward', desc: `Forward ${VIDEO_SEEK_SECONDS} seconds` },
+	{ key: SS_VIDEO_MUTE, icon: 'sound', desc: 'Sound on/off' },
+	{ key: SS_VIDEO_LOOP, icon: 'loop', desc: 'Repeat the video instead of moving on' }
+]
+
 // How much of the panel has to stay on screen so that it can always be
 // dragged back again.
 const KEEP_VISIBLE = 30
@@ -35,7 +50,8 @@ const KEEP_VISIBLE = 30
 const clamp = (v, lo, hi) => v < lo ? lo : (v > hi ? hi : v)
 
 export default function ControlPanel(props) {
-	const { handleKeyPress, fav, controlPanelStyle, autoSave } = props
+	const { handleKeyPress, fav, controlPanelStyle, autoSave,
+		isVideo, videoPlaying, videoMuted, videoLoop } = props
 	// One panel; the horizontal class only turns the whole thing on its side.
 	const style = 'controlpanel' + (controlPanelStyle ? ' controlpanel-hor' : '') + (fav ? ' fav' : '')
 
@@ -48,11 +64,36 @@ export default function ControlPanel(props) {
 	const panel = useRef(null)
 	const drag = useRef(null)
 
+	// A button that is a switch rather than an action says which way it is set:
+	// the icon is crossed out when off, and the cell is picked out when on.
 	const stateOf = (k) => {
-		if (k.key !== SS_CFG_AUTO_SAVE) {
-			return { off: false, suffix: '' }
+		if (k.key === SS_CFG_AUTO_SAVE) {
+			return { off: !autoSave, suffix: autoSave ? ' [on]' : ' [off]' }
 		}
-		return { off: !autoSave, suffix: autoSave ? ' [on]' : ' [off]' }
+		if (k.key === SS_VIDEO_MUTE) {
+			return { off: videoMuted, suffix: videoMuted ? ' [muted]' : ' [on]' }
+		}
+		if (k.key === SS_VIDEO_LOOP) {
+			return { off: !videoLoop, suffix: videoLoop ? ' [on]' : ' [off]' }
+		}
+		return { off: false, suffix: '' }
+	}
+
+	// The play button shows what pressing it will do.
+	const iconOf = (k) => {
+		if (k.key === SS_VIDEO_PLAY_PAUSE) {
+			return videoPlaying ? 'pause' : 'play'
+		}
+		return k.icon
+	}
+
+	const button = (k, ki) => {
+		const { off, suffix } = stateOf(k)
+		return (
+			<div className={'controlpanelhov' + (suffix && !off ? ' controlpanelactive' : '')} key={ki} onClick={() => handleKeyPress({ key: k.key })} title={`${k.desc}${suffix} (${k.key})`}>
+				<Icon name={iconOf(k)} off={off} />
+			</div>
+		)
 	}
 
 	const onPointerDown = useCallback((e) => {
@@ -104,16 +145,16 @@ export default function ControlPanel(props) {
 				onDoubleClick={() => setOffset({ x: 0, y: 0 })}
 				title="Drag to move the control panel (double click to put it back)"
 			/>
-			{
-				keys.map((k, ki) => {
-					const { off, suffix } = stateOf(k)
-					return (
-						<div className={'controlpanelhov' + (suffix && !off ? ' controlpanelactive' : '')} key={ki} onClick={() => handleKeyPress({ key: k.key })} title={`${k.desc}${suffix} (${k.key})`}>
-							<Icon name={k.icon} off={off} />
-						</div>
-					)
-				})
-			}
+			<div className="controlpanelrows">
+				<div className="controlpanelrow">
+					{keys.map((k, ki) => button(k, ki))}
+				</div>
+				{isVideo &&
+					<div className="controlpanelrow controlpanelvideorow">
+						{videoKeys.map((k, ki) => button(k, ki))}
+					</div>
+				}
+			</div>
 		</div>
 	)
 }

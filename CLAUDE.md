@@ -6,7 +6,10 @@ Web site which starts with a "Load" page. The load page gets an absolute
 file path from the user. The file is a slide show configuration file
 which displays a series of files in a particular way.
 
-Currently the slideshow only works with images but I hope to expand to render video files with similar rules.
+The slideshow shows images (jpg, jpeg, png, webp, avif) and mp4 video. A video
+is a slide like any other - it is stretched, zoomed, rotated and dragged by
+exactly the same rules - and what is different about it is how long the slide
+lasts.
 
 ## Tech stack
 
@@ -27,6 +30,23 @@ The view of the image can be rotated, scaled or the viewport may be changed.
 ### Duplication
 
 A referrence to an file may be duplicated so that it may have different settings.
+
+### Video control
+
+A second row of buttons appears under the control panel while a video is on
+screen: back to the start, back 10s, play/pause, forward 10s, sound on/off and
+repeat. None of it is written to the configuration file - it is how the viewer
+is watching this sitting, not how the slide is to be shown. Videos start muted,
+because a browser will not let a page play sound before it has been clicked on.
+
+## Slide length
+
+A picture is shown for PAUSE and then the slideshow moves on. A video is shown
+for as long as the video runs: the end of the video is what moves the slideshow
+on, so the next slide cannot appear over the top of a video that is still
+playing, and there is no pause after a video the way there is after a picture.
+One video therefore runs straight into the next. Pausing the slideshow pauses
+the video with it, and repeat holds the slideshow on that video.
 
 ## Configuraton File
 

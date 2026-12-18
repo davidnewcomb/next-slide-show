@@ -24,7 +24,9 @@
 
 /* One control panel, built once. The horizontal variant is the same panel
    turned on its side - icons and all - so nothing inside it is rotated
-   separately. */
+   separately. The buttons sit in rows stacked beside the drag tape: the
+   slideshow controls, and under them the video controls when there is a video
+   on screen. */
 .controlpanel {
 	position: fixed;
 	z-index: 10;
@@ -44,7 +46,25 @@
 	rotate: 90deg;
 }
 
-.controlpanel > div {
+.controlpanelrows {
+	display: flex;
+	flex-direction: column;
+}
+
+.controlpanelrow {
+	display: flex;
+}
+
+/* Fewer video buttons than slideshow ones, so the row is kept to the left
+   rather than spread out under them. */
+.controlpanelvideorow {
+	justify-content: flex-start;
+	border-top: 1px solid rgb(120, 120, 120);
+	margin-top: 4px;
+	padding-top: 4px;
+}
+
+.controlpanelrow > div {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -151,4 +171,13 @@
 
 .stageimg:active {
 	cursor: grabbing;
+}
+
+/* A video is a slide like any other: same stage, same rotation, same zoom.
+   It carries no native controls - clicking it switches display mode the way
+   clicking a picture does, and the video control row drives it instead. */
+video.stageimg,
+video.responsive,
+video.none {
+	display: block;
 }

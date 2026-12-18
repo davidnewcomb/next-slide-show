@@ -54,6 +54,29 @@ const paths = {
 		<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
 		<polyline points="17 21 17 13 7 13 7 21" />
 		<polyline points="7 3 7 8 15 8" />
+	</>,
+	play: <polygon points="8 5 19 12 8 19" />,
+	restart: <>
+		<line x1="6" y1="5" x2="6" y2="19" />
+		<polygon points="19 5 9 12 19 19" />
+	</>,
+	rewind: <>
+		<polygon points="12 5 3 12 12 19" />
+		<polygon points="21 5 12 12 21 19" />
+	</>,
+	fastforward: <>
+		<polygon points="12 5 21 12 12 19" />
+		<polygon points="3 5 12 12 3 19" />
+	</>,
+	sound: <>
+		<polygon points="4 9 8 9 13 5 13 19 8 15 4 15" />
+		<path d="M16.5 8.5a4.5 4.5 0 0 1 0 7" />
+	</>,
+	loop: <>
+		<polyline points="16.5 2.5 20.5 6.5 16.5 10.5" />
+		<path d="M3.5 12.5v-3a3 3 0 0 1 3-3h14" />
+		<polyline points="7.5 13.5 3.5 17.5 7.5 21.5" />
+		<path d="M20.5 11.5v3a3 3 0 0 1-3 3h-14" />
 	</>
 }
 

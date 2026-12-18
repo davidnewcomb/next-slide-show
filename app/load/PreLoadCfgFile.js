@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { readCfgFile } from '../server'
+import { isVideo } from '../cfg'
 import { useSearchParams } from 'next/navigation'
 import TableRow from './TableRow'
 import ScreenShow from './ScreenShow'
@@ -16,7 +17,7 @@ const formatForPreLoad = (obj) => {
 	const { dir } = cfg
 
 	return list.map((it, idx) => {
-		return { loaded: false, url: `/api/img/${it.src}?dir=${encodeURI(dir)}`, idx: idx }
+		return { loaded: false, url: `/api/img/${it.src}?dir=${encodeURI(dir)}`, idx: idx, video: isVideo(it.src) }
 	})
 }
 
