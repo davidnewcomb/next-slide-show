@@ -19,7 +19,7 @@ const VERSION = VERSION_3
 // 	return images
 // }
 
-const imageExtns = ['.jpg', '.jpeg', '.png', '.webp']
+const imageExtns = ['.jpg', '.jpeg', '.png', '.webp', '.avif']
 
 const generateCfgJson = (cfgFilename) => {
 	const dir = path.dirname(cfgFilename)

@@ -15,7 +15,7 @@ const getExtn = (imagePath) => {
 
 const fileToMimeType = (imagePath) => {
 	const ee = getExtn(imagePath)
-	return 'image/' + ee
+	return `image/${ee}`
 }
 
 // The file is served exactly as it sits on disk. Rotation and zoom are the
